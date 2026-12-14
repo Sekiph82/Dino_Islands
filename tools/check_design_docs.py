@@ -3,6 +3,9 @@
 
 Scope: Markdown files under design/ plus the DIN-G03-001 row of root TASKS.md.
 Standard library only (plus local `git show` for the TASKS.md base); no network, no Unity.
+Checks: headers, pinned reference values, proposal marking, Engine mapping status, copied
+C#/scene data, exact layouts (any coordinate pair, cell reference or grid), MIT-licence
+reliance, approval claims, ads/IAP/tracking enablement, timer adoption, trademark screen.
 These checks are pre-gate documentation hygiene. They are NOT a legal/IP clearance,
 NOT Unity/device evidence and NOT an independent audit.
 
@@ -63,9 +66,50 @@ CSHARP_KEYWORD = re.compile(
     r"\b(using|namespace|class|struct|enum|void|public|private|protected|static|override)\b")
 CSHARP_PUNCT = re.compile(r"[;{}]\s*$", re.MULTILINE)
 
-# Exact layouts: three or more coordinate pairs on one line, or YAML-style x/y pairs.
-COORD_PAIR = re.compile(r"\(\s*\d+\s*,\s*\d+\s*\)")
-YAML_XY = re.compile(r"^\s*x:\s*\d+\s*\n\s*y:\s*\d+", re.MULTILINE)
+# Exact layouts: any single coordinate pair, inline x/y, row/column cell references,
+# YAML-style x/y pairs, or a character grid (two or more consecutive grid-only lines).
+LAYOUT_MARKERS = (
+    ("coordinate pair", re.compile(r"[(\[]\s*\d+\s*[,;]\s*\d+\s*[)\]]")),
+    ("inline x/y", re.compile(r"\bx\s*[=:]\s*\d+\s*[,;]?\s*y\s*[=:]\s*\d+", re.IGNORECASE)),
+    ("row/column cell", re.compile(
+        r"\b(?:row|column|col|cell|tile)s?\s*#?\d+\s*(?:,|/|and|x)\s*(?:(?:row|column|col)\s*#?)?\d+\b",
+        re.IGNORECASE)),
+    ("scene x/y layout", re.compile(r"^\s*-?\s*x:\s*\d+\s*\n\s*y:\s*\d+", re.MULTILINE)),
+)
+GRID_LINE = re.compile(r"^\s*(?:[.#*_oOxXB0-9]\s*){4,}$")
+
+# Explicit disclaimer immediately before a reliance phrase, e.g. "does not rely on the MIT".
+# Deliberately narrow: "or not", "whether or not" and other loose negations do NOT count.
+RELIANCE_DISCLAIMER = re.compile(
+    r"(?:\b(?:does|do|did|will|must|shall)\s+not|\b(?:doesn't|don't|never)|\bwithout)\s+$",
+    re.IGNORECASE)
+RELIANCE_VERB = re.compile(r"^(?:rel(?:y|ies|ying)|depend(?:s|ing)?|bas(?:e|ed|ing))\b", re.IGNORECASE)
+
+# Policy (all docs): proposals must never enable ads, IAP, tracking or paid chance loot.
+# Only an explicit disclaimer right before the verb ("do not show ads", "never add IAP") is skipped.
+MONETIZATION_ENABLE = re.compile(
+    r"\b(?:show|shows|showing|enable|enables|enabling|add|adds|adding|include|includes|insert|"
+    r"inserts|offer|offers|offering|trigger|triggers|display|displays|use|uses|using|turn\s+on|"
+    r"turns\s+on|sell|sells|selling|prompt\s+for|run|runs)\s+"
+    r"(?:an?\s+|the\s+|some\s+|optional\s+)?"
+    r"(?:rewarded\s+|interstitial\s+|banner\s+|video\s+)?"
+    r"(?:ads?|adverts?|advertisements?|advertising|IAP|in-app\s+purchases?|purchases?|"
+    r"purchase\s+prompts?|tracking|analytics|attribution|paid\s+(?:boosters?|eggs?|loot|chance))\b",
+    re.IGNORECASE)
+POLICY_DISCLAIMER = re.compile(
+    r"(?:\b(?:do|does|did|will|must|shall|should|may|can)\s+not|\b(?:don't|doesn't|never|no))\s+$",
+    re.IGNORECASE)
+TIMED_DEFAULT_ON = re.compile(
+    r"\b(?:timed|endless|timer)\s+(?:mode|play|levels?)\s+(?:is\s+|are\s+|stays?\s+|turned\s+)?"
+    r"(?:on|enabled|active)\s+by\s+default\b", re.IGNORECASE)
+# Timer adoption inside Dino level proposals (reference description elsewhere is allowed).
+TIMER_TERMS = re.compile(
+    r"\b(?:timers?|countdowns?|clocks?|time[- ]limit(?:ed|s)?|timed|stopwatch|"
+    r"\d+\s*-?\s*(?:seconds?|secs?|minutes?|mins?))\b", re.IGNORECASE)
+TIMER_DISCLAIMER = re.compile(r"(?:\b(?:no|without|never)|\bnot\s+a)\s+$", re.IGNORECASE)
+NO_TIMER_STATEMENT = re.compile(r"\*\*No countdown clock\.\*\*")
+FTUE_POLICY_STATEMENT = re.compile(
+    r"\bno\s+ads\b[^.\n]*\bIAP\b[^.\n]*\btracking\b[^.\n]*\bforced\s+monetization\b", re.IGNORECASE)
 
 APPROVAL_CLAIM = re.compile(
     r"owner[\s-]+approved"
@@ -76,11 +120,17 @@ APPROVAL_CLAIM = re.compile(
     re.IGNORECASE)
 
 # Claims that the MIT licence is being relied on for reuse.
+# "MIT" is matched case-sensitively as a whole word, so "time limit allows" is not a hit.
+MIT_WORD = r"(?-i:\bMIT\b)"
 MIT_RELIANCE = re.compile(
-    r"MIT[^.\n]{0,60}\b(?:allows|permits|lets us|grants us|means we can)\b"
-    r"|\b(?:relies|relying|rely)\s+on\s+the\s+MIT\b"
-    r"|\bunder\s+the\s+MIT\s+licen[cs]e\s+we\b"
-    r"|\b(?:we\s+)?(?:may|can)\s+now\s+(?:reuse|copy|import)\b",
+    MIT_WORD + r"[^.\n]{0,60}?\b(?:allows?|permits?|covers?|lets\s+us|grants?\s+us|"
+    r"means\s+we\s+(?:can|may)|clears?\s+us|authori[sz]es?)\b"
+    r"|" + MIT_WORD + r"[\s-]+licen[cs]ed\b[^.\n]{0,40}?\b(?:so|therefore|thus|hence)\b[^.\n]{0,20}?"
+    r"\b(?:we|it|they)\b[^.\n]{0,20}?\b(?:import|reuse|copy|use|take|adopt|ship|include)\w*\b"
+    r"|\b(?:rel(?:y|ies|ying)|depend(?:s|ing)?|bas(?:e|ed|ing))\s+on\s+(?:the\s+)?(?:upstream\s+)?"
+    + MIT_WORD +
+    r"|\bunder\s+(?:the\s+)?" + MIT_WORD + r"[^.\n]{0,30}?\bwe\s+(?:can|may|will|could)\b"
+    r"|\b(?:we\s+)?(?:may|can|could)\s+now\s+(?:reuse|copy|import|use|ship|include)\b",
     re.IGNORECASE)
 
 # Trademark screening aid (whole phrase, case-insensitive). Not exhaustive, not a clearance.
@@ -139,13 +189,25 @@ def check_copy_markers(name: str, text: str) -> list[str]:
 
 def check_layouts(name: str, text: str) -> list[str]:
     errors = []
-    for number, line in enumerate(text.splitlines(), 1):
-        if len(COORD_PAIR.findall(line)) >= 3:
-            errors.append(f"{name}:{number}: looks like an exact board layout (coordinate list)")
-    match = YAML_XY.search(text)
-    if match:
-        errors.append(f"{name}:{_line(text, match.start())}: looks like scene x/y layout data")
+    for label, pattern in LAYOUT_MARKERS:
+        for match in pattern.finditer(text):
+            errors.append(f"{name}:{_line(text, match.start())}: looks like exact board layout "
+                          f"data ({label}: '{match.group(0).strip()}')")
+    run_start = None
+    lines = text.splitlines() + [""]
+    for number, line in enumerate(lines, 1):
+        if GRID_LINE.match(line):
+            run_start = run_start or number
+            continue
+        if run_start is not None and number - run_start >= 2:
+            errors.append(f"{name}:{run_start}: looks like a character board grid "
+                          f"({number - run_start} grid lines)")
+        run_start = None
     return errors
+
+
+def _preceded_by(text: str, start: int, pattern: re.Pattern) -> bool:
+    return bool(pattern.search(text[max(0, start - 24):start]))
 
 
 def check_approval_and_licence(name: str, text: str) -> list[str]:
@@ -154,14 +216,52 @@ def check_approval_and_licence(name: str, text: str) -> list[str]:
         errors.append(f"{name}:{_line(text, match.start())}: claims owner approval "
                       f"('{match.group(0)}')")
     for match in MIT_RELIANCE.finditer(text):
-        if re.search(r"\b(?:not|never|without)\s*$", text[max(0, match.start() - 12):match.start()]):
-            continue  # negated statement, e.g. "does not rely on the MIT licence"
+        # Only an explicit disclaimer directly before a reliance verb is exempt,
+        # e.g. "This note does not rely on the MIT licence".
+        if RELIANCE_VERB.match(match.group(0)) and _preceded_by(text, match.start(), RELIANCE_DISCLAIMER):
+            continue
         errors.append(f"{name}:{_line(text, match.start())}: relies on the MIT licence "
                       f"('{match.group(0)}'); that is an open owner decision")
     for term in TRADEMARK_BLOCKLIST:
         pattern = r"(?<![A-Za-z])" + r"[\s-]+".join(map(re.escape, term.split())) + r"(?![A-Za-z])"
         for match in re.finditer(pattern, text, re.IGNORECASE):
             errors.append(f"{name}:{_line(text, match.start())}: third-party mark '{term}'")
+    return errors
+
+
+def check_policy(name: str, text: str) -> list[str]:
+    """Ads/IAP/tracking must never be enabled; timed play must never default to on."""
+    errors = []
+    for match in MONETIZATION_ENABLE.finditer(text):
+        if _preceded_by(text, match.start(), POLICY_DISCLAIMER):
+            continue
+        errors.append(f"{name}:{_line(text, match.start())}: enables ads/IAP/tracking "
+                      f"('{match.group(0)}'); that is owner-reserved and OFF")
+    for match in TIMED_DEFAULT_ON.finditer(text):
+        errors.append(f"{name}:{_line(text, match.start())}: timed play on by default "
+                      f"('{match.group(0)}'); DIN-G12-011 keeps it OFF")
+    return errors
+
+
+def check_timer_not_adopted(name: str, text: str, proposals: str | None, mapping_rows) -> list[str]:
+    """DIN-G03-001: the reference timer is never adopted for Dino levels."""
+    errors = []
+    if not NO_TIMER_STATEMENT.search(text):
+        errors.append(f"{name}: L3 translation must keep '**No countdown clock.**'")
+    if not FTUE_POLICY_STATEMENT.search(text):
+        errors.append(f"{name}: must keep 'no ads, IAP prompts, tracking or forced monetization' "
+                      "in the FTUE constraints")
+    if proposals is not None:
+        for match in TIMER_TERMS.finditer(proposals):
+            if _preceded_by(proposals, match.start(), TIMER_DISCLAIMER):
+                continue
+            errors.append(f"{name}: Dino proposal adopts a timer ('{match.group(0)}')")
+    timer_rows = [row for row in mapping_rows if re.search(r"\btime", row[0], re.IGNORECASE)]
+    if not timer_rows:
+        errors.append(f"{name}: ENGINE-MAPPING must keep the time-out row as 'Not adopted'")
+    for row in timer_rows:
+        if not row[-1].startswith("Not adopted"):
+            errors.append(f"{name}: timer mapping '{row[0]}' must be 'Not adopted', got {row[-1]!r}")
     return errors
 
 
@@ -213,6 +313,8 @@ def check_reference_doc(name: str, text: str) -> list[str]:
                               f"{bullet.strip()[:70]}")
 
     mapping = _block(text, "ENGINE-MAPPING")
+    errors += check_timer_not_adopted(name, text, proposals,
+                                      _table_rows(mapping)[1:] if mapping else [])
     if mapping is None:
         errors.append(f"{name}: ENGINE-MAPPING block missing")
     else:
@@ -236,6 +338,7 @@ def check_text(name: str, text: str, base: Path) -> list[str]:
     errors += check_copy_markers(name, text)
     errors += check_layouts(name, text)
     errors += check_approval_and_licence(name, text)
+    errors += check_policy(name, text)
     errors += check_links(name, text, base)
     if name.startswith(TASK_ROW_ID):
         errors += check_reference_doc(name, text)
@@ -305,7 +408,9 @@ def _good_doc() -> str:
     return (header + f"Commit `{REFERENCE_COMMIT}`. MIT finding is an open owner decision.\n"
             "<!-- REFERENCE-TABLE:BEGIN -->\n" + table + "<!-- REFERENCE-TABLE:END -->\n"
             "<!-- DINO-PROPOSALS:BEGIN -->\n- **L1:** leaves (proposal pending owner approval).\n"
-            "<!-- DINO-PROPOSALS:END -->\nThe Engine contract is not frozen.\n"
+            "<!-- DINO-PROPOSALS:END -->\nL3: **No countdown clock.** Moves-limited.\n"
+            "FTUE: no ads, IAP prompts, tracking or forced monetization.\n"
+            "The Engine contract is not frozen.\n"
             "<!-- ENGINE-MAPPING:BEGIN -->\n| Ref | Engine | Status |\n|---|---|---|\n"
             "| Blockers | ClearObstacle | NOT_VERIFIED |\n| Timer | Timed mode | Not adopted |\n"
             "<!-- ENGINE-MAPPING:END -->\n")
@@ -340,6 +445,25 @@ def self_test() -> int:
         ("relies on MIT", doc, good + "The MIT licence allows us to import the scenes.\n", True),
         ("negated MIT reliance is fine", doc, good + "This note does not rely on the MIT licence.\n", False),
         ("can now reuse", doc, good + "We can now reuse their prefabs.\n", True),
+        # 1. Negation skip: only explicit disclaimers directly before a reliance verb.
+        ("whether or not can now reuse", doc,
+         good + "Whether or not we can now reuse the scenes is unclear.\n", True),
+        ("not within 12 chars hides nothing", doc,
+         good + "Maybe not. We can now import the prefabs.\n", True),
+        ("or not relying on MIT", doc, good + "Whether or not relying on the MIT licence is fine.\n", True),
+        ("never relies on MIT is fine", doc, good + "This draft never relies on the MIT licence.\n", False),
+        ("without relying on MIT is fine", doc, good + "Written without relying on the MIT grant.\n", False),
+        ("disclaimer does not cover other claims", doc,
+         good + "We do not rely on it; the MIT licence permits reuse anyway.\n", True),
+        # 2. Widened MIT patterns and word boundary.
+        ("MIT covers", doc, good + "The MIT grant covers the level scenes.\n", True),
+        ("MIT-licensed so we import", doc, good + "It is MIT-licensed, so we import the prefabs.\n", True),
+        ("MIT licensed so it can ship", doc, good + "Upstream is MIT licensed, so it ships as is and we include it.\n", True),
+        ("under MIT we can", doc, good + "Under MIT we can copy the levels.\n", True),
+        ("based on the MIT", doc, good + "Reuse is based on the MIT licence.\n", True),
+        ("time limit allows is not MIT", doc, good + "The reference time limit allows fast play.\n", False),
+        ("submit covers is not MIT", doc, good + "Submit covers the form.\n", False),
+        ("lowercase mit word is not MIT", doc, good + "Zeit mit allows nothing.\n", False),
         ("MIT decision not recorded", doc, good.replace("open owner decision", "settled"), True),
         ("copied C# fence", doc, good + "```csharp\nint a;\n```\n", True),
         ("unlabelled fence with C#", doc, good + "```\nint moves = 0;\nvoid Tick() {\n}\n```\n", True),
@@ -349,13 +473,47 @@ def self_test() -> int:
         ("Unity guid", doc, good + "guid: 0123456789abcdef0123456789abcdef\n", True),
         ("exact coordinate layout", doc, good + "Blockers at (1,4) (3,4) (5,4).\n", True),
         ("YAML x/y layout", doc, good + "    x: 1\n    y: 4\n", True),
-        ("two coordinates are not a layout", doc, good + "Board corner (0,0) to (5,6).\n", False),
+        # 3. Coordinates: any single pair or grid is an exact layout.
+        ("single coordinate pair", doc, good + "One blocker at (4,4).\n", True),
+        ("single bracket pair", doc, good + "Egg starts at [2, 7].\n", True),
+        ("inline x/y", doc, good + "Place it at x=3, y=5.\n", True),
+        ("row/column cell", doc, good + "Blocker in row 4, column 1.\n", True),
+        ("cell reference", doc, good + "See cell 3/6 for the rock.\n", True),
+        ("character grid", doc, good + "```\nX . X . X\n. X . X .\n```\n", True),
+        ("board size is not a layout", doc, good + "A 9x9 board, rows and columns vary.\n", False),
+        ("single numeric line is not a grid", doc, good + "2026\n", False),
         ("trademark title", doc, good + "Feels like Jurassic Park.\n", True),
         ("trademark with hyphen", doc, good + "jurassic-world style\n", True),
         ("period word alone is fine", doc, good + "A Jurassic setting.\n", False),
         ("plain command fence is not C#", doc,
          good + "```\npython tools/check_design_docs.py --self-test\n```\n", False),
         ("broken link", doc, good + "[x](does-not-exist.md)\n", True),
+        # 4. Policy: ads/IAP/tracking never enabled; timer never adopted for Dino levels.
+        ("show rewarded ads", doc, good + "After a loss, show rewarded ads for an extra move.\n", True),
+        ("offer IAP", doc, good + "L4 can offer IAP for boosters.\n", True),
+        ("enable tracking", doc, good + "Enable analytics on tutorial steps.\n", True),
+        ("sell paid eggs", doc, good + "We sell paid eggs in the hatchery.\n", True),
+        ("whether or not show ads", doc, good + "Whether or not we show ads is open.\n", True),
+        ("do not show ads is fine", doc, good + "Tutorials do not show ads.\n", False),
+        ("never add IAP is fine", doc, good + "We never add IAP to FTUE.\n", False),
+        ("FTUE policy line removed", doc,
+         good.replace("FTUE: no ads, IAP prompts, tracking or forced monetization.\n", ""), True),
+        ("timed mode on by default", doc, good + "Timed mode is on by default for L3.\n", True),
+        ("no countdown statement removed", doc, good.replace("**No countdown clock.** ", ""), True),
+        ("proposal adopts timer", doc, good.replace(
+            "- **L1:** leaves (proposal pending owner approval).",
+            "- **L1:** leaves with a 60-second timer (proposal pending owner approval)."), True),
+        ("proposal adopts countdown", doc, good.replace(
+            "- **L1:** leaves (proposal pending owner approval).",
+            "- **L1:** leaves, countdown on the nest (proposal pending owner approval)."), True),
+        ("proposal says no timer is fine", doc, good.replace(
+            "- **L1:** leaves (proposal pending owner approval).",
+            "- **L1:** leaves, no timer (proposal pending owner approval)."), False),
+        ("timer mapping adopted", doc, good.replace("| Timer | Timed mode | Not adopted |",
+                                                     "| Timer | Timed mode | NOT_VERIFIED |"), True),
+        ("timer mapping removed", doc, good.replace("| Timer | Timed mode | Not adopted |\n", ""), True),
+        ("reference timer description is fine", doc,
+         good + "Reference Level03 runs under a 90-second clock.\n", False),
     ]
     task_cases = [
         ("tasks good append", tasks_base, tasks_good, False),
